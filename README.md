@@ -49,6 +49,7 @@ La versión aparece junto al título de la aplicación (por ejemplo `v1.0`) y se
 
 | Versión | Fecha | Cambios |
 |---|---|---|
+| 2.16 | 29/11/2026 | Señales temporales UNV: rango de tercios automático por defecto, desde la primera banda que resuelve el espectro (borde inferior y ancho ≥ Δf) hasta el ancho de banda de análisis fs/2.56. Se puede seguir fijando a mano (desde 1 Hz). |
 | 2.15 | 29/11/2026 | Señales temporales: filtro paso alto (High-pass [Hz]) en el procesado; las líneas por debajo se quitan de las bandas, de la banda estrecha y del valor global. |
 | 2.14 | 29/11/2026 | Banda estrecha completa: se dibuja desde su primera línea hasta la última aunque quede fuera de los tercios elegidos, y en las señales temporales UNV se calcula hasta fs/2.56 (ancho de banda del analizador). |
 | 2.13 | 21/11/2026 | Imágenes de informe de FRF y coherencia con las mismas opciones que los espectros (formato, cabecera, leyenda, tamaños de letra, rango de frecuencias, grosor de curva, guardado por carpeta, «Same as folder» y guardar todas las de la carpeta). Carpeta de coherencia rediseñada: mediana por tercio de octava, umbral γ², vista superpuesta o un panel por canal, calidad por canal (rango válido, media, caídas) y tabla de tercios coloreada. |
