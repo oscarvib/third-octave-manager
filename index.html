@@ -247,7 +247,7 @@ table.bands tr.rp td,table.bands tr.rp th{font-weight:600}
 <script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </head><body><div class="app">
   <header class="top">
-    <div class="brand"><h1>Third-Octave Manager <span class="ver" id="appVer" title="Version 2.13 · 21 Nov 2026">v2.13</span></h1><small>Sound level meter Excel · UNV signals &amp; spectra · 1/3 &amp; 1/1 octave</small></div>
+    <div class="brand"><h1>Third-Octave Manager <span class="ver" id="appVer" title="Version 2.14 · 29 Nov 2026">v2.14</span></h1><small>Sound level meter Excel · UNV signals &amp; spectra · 1/3 &amp; 1/1 octave</small></div>
     <div class="tools">
       <button class="btn primary" id="bImport" title="Import an Excel file from the sound level meter, or UNV time signals (.unv)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8m0 0-3-3m3 3 3-3M2.5 11v2.5h11V11"/></svg>Import Excel / UNV</button>
       <span class="proj" id="projName" title="Current project file"></span>
@@ -457,7 +457,7 @@ function process(key, p){
   for (const b of bands){ let sum = 0, any = false; const k0 = Math.ceil(b.lo/df), k1 = Math.min(half, Math.ceil(b.hi/df) - 1);
     for (let k = Math.max(0, k0); k <= k1; k++){ const f = k*df; if (f >= b.lo && f < b.hi){ sum += psd[k]; any = true; } }
     lv.push(any && sum > 0 ? 10*Math.log10(sum*df/r2) : null); }
-  const kmax = Math.min(half, Math.ceil((bands.length ? bands.at(-1).hi : fs/2)/df) + 1);
+  const kmax = Math.min(half, Math.max(Math.floor(fs/2.56/df), Math.ceil((bands.length ? bands.at(-1).hi : fs/2)/df) + 1));
   const nb = new Float32Array(kmax + 1);
   for (let k = 0; k <= kmax; k++) nb[k] = psd[k] > 0 ? 10*Math.log10(psd[k]*df/r2) : -100;
   let tot = 0; for (let k = 1; k <= half; k++) tot += psd[k]*df;
@@ -597,7 +597,7 @@ function fLabHz(f){ return f >= 1000 ? fLab(f) + "Hz" : fLab(f) + " Hz"; }
 function fExportLab(f){ return f >= 1000 ? (Math.round(f/10)/100) + "kHz" : (Math.round(f*10)/10) + "Hz"; }
 let _id = Date.now() % 100000;
 const uid = () => "n" + (++_id).toString(36) + Math.random().toString(36).slice(2, 5);
-const APP_VERSION = "2.13";   // shown in the header (#appVer) and stored in saved projects
+const APP_VERSION = "2.14";   // shown in the header (#appVer) and stored in saved projects
 const TOTKEYS = ["A", "C", "Z"];
 const isTot = c => typeof c === "string";
 const FS = 1.22;   // text size factor for every chart (screen and report)
@@ -1564,7 +1564,11 @@ function drawSpectrum(c, X, Y, Wd, Ht, K, o = {}){
   const stp = VIEW.bk === "1/1" ? 3 : 1; const ef = Math.pow(10, stp/20);
   const lin = yLin();
   const T = (v, s) => v == null ? null : (lin ? (s.lk || 1)*Math.pow(10, v/20) : v);      // dB -> plotted value
-  const FA = fs.length ? fs[0]/ef : 10, FB = fs.length ? fs[fs.length - 1]*ef : 20000;
+  let FA = fs.length ? fs[0]/ef : 10, FB = fs.length ? fs[fs.length - 1]*ef : 20000;
+  const fLo = FA, fHi = FB;
+  if (mode !== "bands"){   // the narrowband is shown whole: from its first line to its last, also outside the chosen bands
+    const nbs = [...ser, ...(M ? [M] : [])].filter(s => s.nb && s.nb.length > 2);
+    if (nbs.length){ const a = Math.min(...nbs.map(s => s.nbdf)), b = Math.max(...nbs.map(s => (s.nb.length - 1)*s.nbdf)); if (a > 0 && a < FA) FA = a; if (b > FB) FB = b; } }
   let Z0 = UI.fz ? Math.max(FA, UI.fz[0]) : FA, Z1 = UI.fz ? Math.min(FB, UI.fz[1]) : FB; if (!(Z1 > Z0*1.001)){ Z0 = FA; Z1 = FB; }
   const inZ = k => fs[k]*ef > Z0 && fs[k]/ef < Z1;
   // Y autoscale follows what is visible: zoomed bands / narrowband; the Leq column only counts in the full band view
@@ -1618,6 +1622,12 @@ function drawSpectrum(c, X, Y, Wd, Ht, K, o = {}){
     c.strokeStyle = K.muted; c.beginPath(); c.moveTo(Math.round(xc) + .5, Tp + ph); c.lineTo(Math.round(xc) + .5, Tp + ph + 4*sc); c.stroke();
     if (oct){ c.strokeStyle = K.line; c.setLineDash([2*sc, 3*sc]); c.beginPath(); c.moveTo(Math.round(xc) + .5, Tp); c.lineTo(Math.round(xc) + .5, Tp + ph); c.stroke(); c.setLineDash([]); }
     if (oct || room){ c.fillStyle = oct ? K.ink : K.muted; c.fillText(fLab(f), xc, Tp + ph + 7*sc); labelled.push(xc); } });
+  // outside the bands (whole narrowband): 1-2-5 ticks
+  for (let e = Math.floor(Math.log10(Z0)); e <= Math.ceil(Math.log10(Z1)); e++) for (const m of [1, 2, 5]){ const f = m*Math.pow(10, e); if (f < Z0 || f > Z1 || (f >= fLo*0.999 && f <= fHi*1.001)) continue;
+    const xc = xF(f); if (labelled.some(x => Math.abs(x - xc) < 28*sc)) continue;
+    c.strokeStyle = K.muted; c.beginPath(); c.moveTo(Math.round(xc) + .5, Tp + ph); c.lineTo(Math.round(xc) + .5, Tp + ph + 4*sc); c.stroke();
+    if (m === 1){ c.strokeStyle = K.line; c.setLineDash([2*sc, 3*sc]); c.beginPath(); c.moveTo(Math.round(xc) + .5, Tp); c.lineTo(Math.round(xc) + .5, Tp + ph); c.stroke(); c.setLineDash([]); }
+    c.fillStyle = m === 1 ? K.ink : K.muted; c.fillText(fmtTickF(f), xc, Tp + ph + 7*sc); labelled.push(xc); }
   if (Z1/Z0 < 2.2){   // deep zoom: add plain ticks between bands
     const st = niceStep((Z1 - Z0)/Math.max(3, Math.floor(BW/(80*sc))));
     for (let f = Math.ceil(Z0/st)*st; f <= Z1; f += st){ const xc = xF(f); if (labelled.some(x => Math.abs(x - xc) < 40*sc)) continue;
