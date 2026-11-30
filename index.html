@@ -247,7 +247,7 @@ table.bands tr.rp td,table.bands tr.rp th{font-weight:600}
 <script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </head><body><div class="app">
   <header class="top">
-    <div class="brand"><h1>Third-Octave Manager <span class="ver" id="appVer" title="Version 2.17 · 30 Nov 2026">v2.17</span></h1><small>Sound level meter Excel · UNV signals &amp; spectra · 1/3 &amp; 1/1 octave</small></div>
+    <div class="brand"><h1>Third-Octave Manager <span class="ver" id="appVer" title="Version 2.18 · 30 Nov 2026">v2.18</span></h1><small>Sound level meter Excel · UNV signals &amp; spectra · 1/3 &amp; 1/1 octave</small></div>
     <div class="tools">
       <button class="btn primary" id="bImport" title="Import an Excel file from the sound level meter, or UNV time signals (.unv)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8m0 0-3-3m3 3 3-3M2.5 11v2.5h11V11"/></svg>Import Excel / UNV</button>
       <span class="proj" id="projName" title="Current project file"></span>
@@ -602,7 +602,7 @@ function fLabHz(f){ return f >= 1000 ? fLab(f) + "Hz" : fLab(f) + " Hz"; }
 function fExportLab(f){ return f >= 1000 ? (Math.round(f/10)/100) + "kHz" : (Math.round(f*10)/10) + "Hz"; }
 let _id = Date.now() % 100000;
 const uid = () => "n" + (++_id).toString(36) + Math.random().toString(36).slice(2, 5);
-const APP_VERSION = "2.17";   // shown in the header (#appVer) and stored in saved projects
+const APP_VERSION = "2.18";   // shown in the header (#appVer) and stored in saved projects
 const TOTKEYS = ["A", "C", "Z"];
 const isTot = c => typeof c === "string";
 const FS = 1.22;   // text size factor for every chart (screen and report)
@@ -1245,7 +1245,10 @@ function buildView(){
   if (UI.b1 == null || !freqs.includes(UI.b1)) UI.b1 = freqs.at(-1);
   if (UI.b0 > UI.b1) [UI.b0, UI.b1] = [UI.b1, UI.b0];
   { const ef0 = bandKind(freqs) === "1/1" ? Math.pow(10, 3/20) : Math.pow(10, 1/20);
-    BCLIP = (UI.b0 > freqs[0] || UI.b1 < freqs.at(-1)) ? { b0: UI.b0, b1: UI.b1, lo: exactF(UI.b0)/ef0, hi: exactF(UI.b1)*ef0 } : null; }
+    // range used for totals: the chosen bands, narrowed by the frequency zoom (bands whose centre is inside the zoom)
+    let c0 = UI.b0, c1 = UI.b1, zm = false;
+    if (UI.fz){ const inz = freqs.filter(f => f >= UI.b0 && f <= UI.b1 && exactF(f) >= UI.fz[0] && exactF(f) <= UI.fz[1]); if (inz.length && (inz[0] > c0 || inz.at(-1) < c1)){ c0 = inz[0]; c1 = inz.at(-1); zm = true; } }
+    BCLIP = (c0 > freqs[0] || c1 < freqs.at(-1)) ? { b0: c0, b1: c1, lo: exactF(c0)/ef0, hi: exactF(c1)*ef0, sel: UI.b0 > freqs[0] || UI.b1 < freqs.at(-1), zoom: zm } : null; }
   const multi = ctx.kind === "multi";
   const drawKeys = multi ? [hasW ? UI.W : "raw"] : totKeys;   // stair view: one Leq column that follows the A/C/Z selection
   if (multi && isTot(UI.cursor)) UI.cursor = drawKeys[0];
@@ -1391,9 +1394,9 @@ function renderView(){
   if (one){
     const eqM = Object.keys(one.d.m).find(m => /eq/i.test(m));
     const eq = eqM && one.d.w[eqM] ? { A: esum(bandVals(one.d, eqM, "A")), C: esum(bandVals(one.d, eqM, "C")), Z: esum(bandVals(one.d, eqM, "Z")) } : null;
-    head += `<div class="big">` + (eq ? `<div><div class="k">LAeq total${BCLIP ? ` · <span style="text-transform:none">${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)}</span>` : ""}</div><div class="v">${fmt(eq.A)}<small>dB(A)</small></div></div>
+    head += `<div class="big">` + (eq ? `<div><div class="k">LAeq total${BCLIP ? ` · <span style="text-transform:none">${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)}${BCLIP.zoom ? " (zoom)" : ""}</span>` : ""}</div><div class="v">${fmt(eq.A)}<small>dB(A)</small></div></div>
       <div class="alt"><div class="k">LCeq</div><div class="v">${fmt(eq.C)}<small>dB(C)</small></div></div>
-      <div class="alt"><div class="k">LZeq</div><div class="v">${fmt(eq.Z)}<small>dB(Z)</small></div></div>` : `<div><div class="k">${esc(mLabel(UI.metric, "raw", false))} total${BCLIP ? ` · <span style="text-transform:none">${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)}</span>` : ""}</div><div class="v">${fmt(series[0].tot.raw)}<small>${esc(VIEW.yLab)}</small></div></div>`) + `</div>`;
+      <div class="alt"><div class="k">LZeq</div><div class="v">${fmt(eq.Z)}<small>dB(Z)</small></div></div>` : `<div><div class="k">${esc(mLabel(UI.metric, "raw", false))} total${BCLIP ? ` · <span style="text-transform:none">${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)}${BCLIP.zoom ? " (zoom)" : ""}</span>` : ""}</div><div class="v">${fmt(series[0].tot.raw)}<small>${esc(VIEW.yLab)}</small></div></div>`) + `</div>`;
   }
   head += `</div>`;
   if (one){
@@ -1431,7 +1434,7 @@ function renderView(){
     ${series.map(s => { const n = N(s.id); return `<tr data-id="${s.id}" class="${s.hidden ? "off" : ""}"><td>${markerSvg(s.shape, s.color)}</td><td${s.bg ? ` title="${esc(s.bgSrc || n.name)}"` : ""}>${esc(s.bg ? s.name : n.name)}${s.bg ? ` <span class="hint">${esc(s.bgSrc || n.name)}</span>` : ""}</td><td>${esc(pathOf(n.parent).join(" / "))}</td><td class="t">${s.group ? `${s.nMeas} (energetic mean)` : fmtDate(parseStart(n.d.start))}</td>${totKeys.map(k => `<td class="n ${UI.cursor === k ? "cur" : ""}">${fmt(s.tot[k])}</td>`).join("")}${dCol ? `<td class="nd" data-d="${s.id}">${dB(s)}</td>` : ""}</tr>`; }).join("")}
     </tbody>${VIEW.mean ? `<tfoot><tr class="meanrow"><td>${markerSvg("circle", meanCss())}</td><td colspan="3"><b>${esc(VIEW.mean.name)}</b> <span class="hint">energetic average of the visible ${VIEW.grouped ? "folders" : "measurements"}${bgS ? ", background excluded" : ""}</span></td>${totKeys.map(k => `<td class="n"><b>${fmt(VIEW.mean.tot[k])}</b></td>`).join("")}${dCol ? `<td class="nd" data-d="__mean" style="font-weight:600">${dB(VIEW.mean)}</td>` : ""}</tr></tfoot>` : ""}</table></div>`;
   }
-  below += `<div class="sec-h"><h4>Band table</h4><span class="hint">${isMaxMin(UI.metric) ? "Max/min totals are the energetic sum of bands, not the broadband value measured by the instrument." : BCLIP ? `Totals = energetic sum of the bands ${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)} only: bands and narrowband outside the range count as zero.` : "Totals = energetic sum of all bands."}${cwNode() ? ` Weighting curve “${esc(cwNode().name)}” added to every band (at its true mid-frequency) and narrowband line.` : ""}${(UI.qty && UI.qty !== "native" || UI.hw) && VIEW.anyVib ? ` Vibration ${UI.hw ? "Wm-weighted (ISO 2631-2) " : ""}${UI.qty && UI.qty !== "native" ? (UI.hw ? "and converted " : "converted ") : ""}for display: each band at its true mid-frequency, each narrowband line at its own frequency.` : ""}</span><span class="sp"><button class="btn" id="bCopy">Copy table</button><button class="btn" id="bXls">Export to Excel</button></span></div>
+  below += `<div class="sec-h"><h4>Band table</h4><span class="hint">${isMaxMin(UI.metric) ? "Max/min totals are the energetic sum of bands, not the broadband value measured by the instrument." : BCLIP ? `Totals = energetic sum of the bands ${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)}${BCLIP.zoom ? " (the zoomed range)" : ""} only: bands and narrowband outside the range count as zero.` : "Totals = energetic sum of all bands."}${cwNode() ? ` Weighting curve “${esc(cwNode().name)}” added to every band (at its true mid-frequency) and narrowband line.` : ""}${(UI.qty && UI.qty !== "native" || UI.hw) && VIEW.anyVib ? ` Vibration ${UI.hw ? "Wm-weighted (ISO 2631-2) " : ""}${UI.qty && UI.qty !== "native" ? (UI.hw ? "and converted " : "converted ") : ""}for display: each band at its true mid-frequency, each narrowband line at its own frequency.` : ""}</span><span class="sp"><button class="btn" id="bCopy">Copy table</button><button class="btn" id="bXls">Export to Excel</button></span></div>
     <div class="tblwrap" id="btbl"></div>`;
 
   if (VIEW.frfs && VIEW.frfs.length) below += frfSummaryHtml(VIEW.frfs);
@@ -1575,7 +1578,7 @@ function drawSpectrum(c, X, Y, Wd, Ht, K, o = {}){
   const T = (v, s) => v == null ? null : (lin ? (s.lk || 1)*Math.pow(10, v/20) : v);      // dB -> plotted value
   let FA = fs.length ? fs[0]/ef : 10, FB = fs.length ? fs[fs.length - 1]*ef : 20000;
   const fLo = FA, fHi = FB;
-  if (mode !== "bands" && !BCLIP){   // the narrowband is shown whole: from its first line to its last, also outside the chosen bands
+  if (mode !== "bands" && !(BCLIP && BCLIP.sel)){   // the narrowband is shown whole: from its first line to its last, also outside the chosen bands
     const nbs = [...ser, ...(M ? [M] : [])].filter(s => s.nb && s.nb.length > 2);
     if (nbs.length){ const a = Math.min(...nbs.map(s => s.nbdf)), b = Math.max(...nbs.map(s => (s.nb.length - 1)*s.nbdf)); if (a > 0 && a < FA) FA = a; if (b > FB) FB = b; } }
   let Z0 = UI.fz ? Math.max(FA, UI.fz[0]) : FA, Z1 = UI.fz ? Math.min(FB, UI.fz[1]) : FB; if (!(Z1 > Z0*1.001)){ Z0 = FA; Z1 = FB; }
@@ -1778,12 +1781,14 @@ function setZoom(a, b){
   if (!geo) return; autoY(); const { FA, FB } = geo;
   let la = Math.log(a), lb = Math.log(b); const LA = Math.log(FA), LB = Math.log(FB);
   if (lb - la < Math.log(1.02)){ const m = (la + lb)/2; la = m - Math.log(1.02)/2; lb = m + Math.log(1.02)/2; }
-  if (lb - la >= LB - LA - 1e-9){ UI.fz = null; drawChart(); return; }
+  if (lb - la >= LB - LA - 1e-9){ UI.fz = null; drawChart(); updZoomBtn(); return; }
   if (la < LA){ lb += LA - la; la = LA; } if (lb > LB){ la -= lb - LB; lb = LB; }
   UI.fz = [Math.exp(la), Math.exp(lb)]; drawChart(); updZoomBtn();
 }
 function zoomAt(fc, factor){ if (!geo) return; const l0 = Math.log(geo.Z0), l1 = Math.log(geo.Z1), lc = Math.log(fc); setZoom(Math.exp(lc - (lc - l0)*factor), Math.exp(lc + (l1 - lc)*factor)); }
-function updZoomBtn(){ const b = $("#bZr"); if (b) b.disabled = !UI.fz; }
+function updZoomBtn(){ const b = $("#bZr"); if (b) b.disabled = !UI.fz; zoomTotals(); }
+let zoomT = null;   // the totals follow the zoom: recomputed once the zoom settles
+function zoomTotals(){ clearTimeout(zoomT); zoomT = setTimeout(() => { if (VIEW && !VIEW.empty) renderView(); }, 350); }
 function bindChart(){
   const cv = $("#chart"); if (!cv) return; let down = false, pan = null;
   const go = f => { if (f == null) return; if (typeof f === "object") setNbCursor(f.nb); else if (f !== UI.cursor || curNb()) setCursor(f); };

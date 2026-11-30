@@ -49,6 +49,7 @@ La versión aparece junto al título de la aplicación (por ejemplo `v1.0`) y se
 
 | Versión | Fecha | Cambios |
 |---|---|---|
+| 2.18 | 30/11/2026 | El zoom de frecuencia (rueda, botones +/−, arrastre) también acota los valores globales: cuentan solo los tercios con su centro dentro del zoom y la banda estrecha que les corresponde; doble clic vuelve al total completo. |
 | 2.17 | 30/11/2026 | Al acotar el rango de bandas (Bands desde–hasta), los tercios y la banda estrecha de fuera cuentan como cero: desaparecen de la gráfica, de la tabla, de las medias y de los valores globales (también con la conversión a velocidad). El total indica el rango usado. |
 | 2.16 | 29/11/2026 | Señales temporales UNV: rango de tercios automático por defecto, desde la primera banda que resuelve el espectro (borde inferior y ancho ≥ Δf) hasta el ancho de banda de análisis fs/2.56. Se puede seguir fijando a mano (desde 1 Hz). |
 | 2.15 | 29/11/2026 | Señales temporales: filtro paso alto (High-pass [Hz]) en el procesado; las líneas por debajo se quitan de las bandas, de la banda estrecha y del valor global. |
