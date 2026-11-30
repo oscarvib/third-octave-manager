@@ -247,7 +247,7 @@ table.bands tr.rp td,table.bands tr.rp th{font-weight:600}
 <script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </head><body><div class="app">
   <header class="top">
-    <div class="brand"><h1>Third-Octave Manager <span class="ver" id="appVer" title="Version 2.18 · 30 Nov 2026">v2.18</span></h1><small>Sound level meter Excel · UNV signals &amp; spectra · 1/3 &amp; 1/1 octave</small></div>
+    <div class="brand"><h1>Third-Octave Manager <span class="ver" id="appVer" title="Version 2.19 · 30 Nov 2026">v2.19</span></h1><small>Sound level meter Excel · UNV signals &amp; spectra · 1/3 &amp; 1/1 octave</small></div>
     <div class="tools">
       <button class="btn primary" id="bImport" title="Import an Excel file from the sound level meter, or UNV time signals (.unv)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2v8m0 0-3-3m3 3 3-3M2.5 11v2.5h11V11"/></svg>Import Excel / UNV</button>
       <span class="proj" id="projName" title="Current project file"></span>
@@ -602,7 +602,7 @@ function fLabHz(f){ return f >= 1000 ? fLab(f) + "Hz" : fLab(f) + " Hz"; }
 function fExportLab(f){ return f >= 1000 ? (Math.round(f/10)/100) + "kHz" : (Math.round(f*10)/10) + "Hz"; }
 let _id = Date.now() % 100000;
 const uid = () => "n" + (++_id).toString(36) + Math.random().toString(36).slice(2, 5);
-const APP_VERSION = "2.18";   // shown in the header (#appVer) and stored in saved projects
+const APP_VERSION = "2.19";   // shown in the header (#appVer) and stored in saved projects
 const TOTKEYS = ["A", "C", "Z"];
 const isTot = c => typeof c === "string";
 const FS = 1.22;   // text size factor for every chart (screen and report)
@@ -689,13 +689,17 @@ function cwVal(d, f){
   return V[i - 1] + (V[i] - V[i - 1])*Math.max(0, Math.min(1, u));
 }
 function dispVals(d, metric, W){ const b = bandVals(d, metric, W); const qc = qConv(d, metric); if (!b || !qc) return b; return b.map((v, i) => { if (v == null) return null; const x = v + qc.off(exactF(d.f[i])); return isFinite(x) ? x : null; }); }
+let CLIPS = new WeakMap();
+function clipFrom(r, freqs, ef0){ if (!freqs.length) return null; let b0 = freqs.includes(r.b0) ? r.b0 : freqs[0], b1 = freqs.includes(r.b1) ? r.b1 : freqs.at(-1); if (b0 > b1) [b0, b1] = [b1, b0]; let c0 = b0, c1 = b1, zm = false;
+  if (r.fz){ const inz = freqs.filter(f => f >= b0 && f <= b1 && exactF(f) >= r.fz[0] && exactF(f) <= r.fz[1]); if (inz.length && (inz[0] > c0 || inz.at(-1) < c1)){ c0 = inz[0]; c1 = inz.at(-1); zm = true; } }
+  return c0 > freqs[0] || c1 < freqs.at(-1) ? { b0: c0, b1: c1, lo: exactF(c0)/ef0, hi: exactF(c1)*ef0, zoom: zm, own: true } : null; }
 let BCLIP = null;   // bands range narrowed in the view: bands and narrowband outside it count as zero (also in the totals)
 function bandVals(d, metric, W){
   const arr = d.m[metric]; if (!arr) return null;
   const from = d.w[metric];
   return arr.map((v, i) => {
     if (v == null || !isFinite(v)) return null;
-    if (BCLIP && (d.f[i] < BCLIP.b0*0.999 || d.f[i] > BCLIP.b1*1.001)) return null;
+    const cl = CLIPS.has(d) ? CLIPS.get(d) : BCLIP; if (cl && (d.f[i] < cl.b0*0.999 || d.f[i] > cl.b1*1.001)) return null;
     if (!from || W === "raw" || W === from) return v;
     return v - wgt(from, d.f[i]) + wgt(W, d.f[i]);
   });
@@ -1222,9 +1226,20 @@ function loadVS(key){
   if (vs){ for (const k of VS_KEYS) UI[k] = vs[k] ?? (k === "W" ? "A" : null); UI.hidden = new Set(vs.hidden || []); LASTVS.set(key, JSON.stringify(vs)); }
   else { for (const k of VS_KEYS) UI[k] = k === "W" ? "A" : null; UI.hidden = new Set(); LASTVS.delete(key); }   // a view never seen starts from the defaults
 }
+/* frequency range (bands from–to and zoom) = the "filter" of the totals: a measurement shown on its own keeps its own; a change made on a folder goes to every measurement in it */
+const RNG_KEYS = ["b0", "b1", "fz"];
+const rngOf = o => { const r = {}; for (const k of RNG_KEYS) r[k] = o ? o[k] ?? null : null; return r; };
+function folderRng(key){ const v = N(key) && N(key).vs; if (v) return rngOf(v); const l = LASTVS.get(key); return l ? rngOf(JSON.parse(l)) : null; }
 function saveVS(){
   const key = UI.vkey; if (!key || !N(key)) return;
   const vs = {}; for (const k of VS_KEYS) vs[k] = UI[k] ?? null; vs.hidden = [...UI.hidden].filter(id => N(id));
+  const own = UI.rngOwn && N(UI.rngOwn) ? UI.rngOwn : null;
+  if (own){ const fr = folderRng(key); if (fr) Object.assign(vs, fr);
+    if (UI.rngTouched){ UI.rngTouched = false; const r = rngOf(UI); if (JSON.stringify(N(own).rng || null) !== JSON.stringify(r)){ N(own).rng = r; setDirty(true); clearTimeout(vsTimer); vsTimer = setTimeout(persist, 800); } } }
+  else if (UI.rngTouched){ UI.rngTouched = false; const r = rngOf(UI); let ch = 0;   // folder level: every measurement below follows it, also in subfolders
+    for (const m of measUnder(key)){ if (N(m).rng){ delete N(m).rng; ch++; } }
+    for (const f of foldersDeep(key)){ if (f === key || !N(f).vs) continue; Object.assign(N(f).vs, r); LASTVS.set(f, JSON.stringify(N(f).vs)); ch++; }
+    if (ch){ setDirty(true); clearTimeout(vsTimer); vsTimer = setTimeout(persist, 800); } }
   const js = JSON.stringify(vs);
   if (!LASTVS.has(key)){ LASTVS.set(key, js); return; }     // first look at a view: just take note
   if (LASTVS.get(key) === js) return;
@@ -1233,6 +1248,9 @@ function saveVS(){
 function buildView(){
   const ctx = viewCtx();
   const vkey = vsKeyOf(ctx); if (vkey !== UI.vkey){ UI.vkey = vkey; loadVS(vkey); if (!vkey && ctx && ctx.gsrc && ctx.gsrc.every(id => N(id).t === "f")) UI.grp = "folders"; }   // a selection of folders opens as folder means
+  { const own = ctx && ctx.kind === "single" && !ctx.folder && ctx.ids.length === 1 && vkey ? ctx.ids[0] : null; const tag = own || "F:" + vkey;
+    if (UI.rngFor !== tag){ UI.rngFor = tag; UI.rngTouched = false; const src = own && N(own).rng ? N(own).rng : folderRng(vkey); if (src) for (const k of RNG_KEYS) UI[k] = src[k] ?? null; }
+    UI.rngOwn = own; }
   if (!ctx || !ctx.ids.length) return ctx ? { ...ctx, empty: true } : null;
   const ms = ctx.ids.map(N);
   const metrics = [...new Set(ms.flatMap(n => Object.keys(n.d.m)))];
@@ -1248,7 +1266,9 @@ function buildView(){
     // range used for totals: the chosen bands, narrowed by the frequency zoom (bands whose centre is inside the zoom)
     let c0 = UI.b0, c1 = UI.b1, zm = false;
     if (UI.fz){ const inz = freqs.filter(f => f >= UI.b0 && f <= UI.b1 && exactF(f) >= UI.fz[0] && exactF(f) <= UI.fz[1]); if (inz.length && (inz[0] > c0 || inz.at(-1) < c1)){ c0 = inz[0]; c1 = inz.at(-1); zm = true; } }
-    BCLIP = (c0 > freqs[0] || c1 < freqs.at(-1)) ? { b0: c0, b1: c1, lo: exactF(c0)/ef0, hi: exactF(c1)*ef0, sel: UI.b0 > freqs[0] || UI.b1 < freqs.at(-1), zoom: zm } : null; }
+    BCLIP = (c0 > freqs[0] || c1 < freqs.at(-1)) ? { b0: c0, b1: c1, lo: exactF(c0)/ef0, hi: exactF(c1)*ef0, sel: UI.b0 > freqs[0] || UI.b1 < freqs.at(-1), zoom: zm } : null;
+    // a measurement with its own range keeps it in folder views too
+    CLIPS = new WeakMap(); for (const n of ms){ if (n.rng && n.id !== UI.rngOwn) CLIPS.set(n.d, clipFrom(n.rng, [...n.d.f].sort((a, b) => a - b), ef0)); } }
   const multi = ctx.kind === "multi";
   const drawKeys = multi ? [hasW ? UI.W : "raw"] : totKeys;   // stair view: one Leq column that follows the A/C/Z selection
   if (multi && isTot(UI.cursor)) UI.cursor = drawKeys[0];
@@ -1264,7 +1284,7 @@ function buildView(){
     const vals = freqs.map(f => { const j = n.d.f.indexOf(f); return j >= 0 ? raw[j] ?? null : null; });
     const tot = {}; for (const k of totKeys) tot[k] = esum(dispVals(n.d, UI.metric, n.d.w[UI.metric] ? k : "raw"));
     const hasNb = n.d.nb && n.d.m[UI.metric];
-    return { id: n.id, name: ctx.kind === "single" ? n.name : U.labels[n.id], ci: i, color: pal[i % pal.length], shape: SHAPES[i % SHAPES.length], vals, tot, hidden: UI.hidden.has(n.id),
+    return { id: n.id, clip: CLIPS.has(n.d) ? CLIPS.get(n.d) : undefined, name: ctx.kind === "single" ? n.name : U.labels[n.id], ci: i, color: pal[i % pal.length], shape: SHAPES[i % SHAPES.length], vals, tot, hidden: UI.hidden.has(n.id),
       nb: hasNb ? getNb(n.d.nb.ref) : null, nbdf: hasNb ? n.d.nb.df : 0, wfrom: n.d.w[UI.metric] || null, qoff: qc ? qc.off : null, lk: linInfo(n.d, UI.metric).k, lu: n.d.m[UI.metric] ? linInfo(n.d, UI.metric).u : null };
   };
   // compare folders by their energetic means: one curve per folder (or loose measurement)
@@ -1327,7 +1347,7 @@ function linInfo(d, metric){
 const dv = (v, s) => yLin() ? fmtLin(v == null ? null : (s && s.lk || 1)*Math.pow(10, v/20)) : fmt(v);
 const fmtNbf = f => f >= 100 ? f.toFixed(1) : f.toFixed(2);
 const curLabel = () => isTot(UI.cursor) ? (UI.cursor === "raw" ? `${VIEW.metric} total` : `${mLabel(VIEW.metric, UI.cursor, VIEW.hasW)} total`) : (curNb() && UI.nbf ? `${fmtNbf(UI.nbf)} Hz` : fLabHz(UI.cursor));
-function nbVal(s, f){ if (!s || !s.nb) return null; if (BCLIP && (f < BCLIP.lo || f > BCLIP.hi)) return null; const k = Math.round(f/s.nbdf); if (k < 1 || k >= s.nb.length) return null; let v = s.nb[k]; if (!isFinite(v)) return null; const W = UI.W; if (s.wfrom && W !== "raw" && W !== s.wfrom) v = v - wgtF(s.wfrom, f) + wgtF(W, f); if (s.qoff) v += s.qoff(f); return isFinite(v) ? v : null; }
+function nbVal(s, f){ if (!s || !s.nb) return null; const cl = s.clip !== undefined ? s.clip : BCLIP; if (cl && (f < cl.lo || f > cl.hi)) return null; const k = Math.round(f/s.nbdf); if (k < 1 || k >= s.nb.length) return null; let v = s.nb[k]; if (!isFinite(v)) return null; const W = UI.W; if (s.wfrom && W !== "raw" && W !== s.wfrom) v = v - wgtF(s.wfrom, f) + wgtF(W, f); if (s.qoff) v += s.qoff(f); return isFinite(v) ? v : null; }
 /* energetic mean of a group of series (all members, hidden or not) */
 function aggSeries(mem){
   const em = arr => { let s = 0, n = 0; for (const v of arr){ if (v == null) continue; s += Math.pow(10, v/10); n++; } return n ? 10*Math.log10(s/n) : null; };
@@ -1407,7 +1427,7 @@ function renderView(){
   const ctr = `<div class="ctrls">
     <label for="cMetric">Parameter <select id="cMetric">${metrics.map(m => `<option ${m === UI.metric ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label>
     <label>Weighting <span class="seg" id="cW">${TOTKEYS.map(w => `<button data-w="${w}" aria-pressed="${W === w}" ${hasW ? "" : "disabled"}>${w}</button>`).join("")}</span></label>
-    <label for="cB0">Bands <select id="cB0">${fopts(UI.b0)}</select> – <select id="cB1" aria-label="Last band">${fopts(UI.b1)}</select></label>
+    <label for="cB0">Bands <select id="cB0">${fopts(UI.b0)}</select> – <select id="cB1" aria-label="Last band">${fopts(UI.b1)}</select></label>${UI.rngOwn ? (N(UI.rngOwn).rng ? `<span class="hint" style="margin:0" title="Bands range and zoom of this measurement only: they set its totals, also in the folder views">own range · <a href="#" id="cRngF">use the folder's</a></span>` : `<span class="hint" style="margin:0" title="Changing the bands range or the zoom here gives this measurement its own range; changing it on the folder applies it to every measurement">folder's range</span>`) : ""}
     <label for="cYmin">Y range <input type="number" id="cYmin" placeholder="auto" step="10" value="${UI.yMin ?? ""}"> to <input type="number" id="cYmax" aria-label="Y axis maximum" placeholder="auto" step="10" value="${UI.yMax ?? ""}"></label>
     ${VIEW.anyNb ? `<label for="cMode">Show <select id="cMode"><option value="both" ${viewMode() === "both" ? "selected" : ""}>Bands + narrowband</option><option value="bands" ${viewMode() === "bands" ? "selected" : ""}>Bands only</option><option value="nb" ${viewMode() === "nb" ? "selected" : ""}>Narrowband only</option></select></label>` : ""}
     <label>Y axis <span class="seg" id="cY"><button data-y="db" aria-pressed="${!yLin()}">dB</button><button data-y="lin" aria-pressed="${yLin()}" ${VIEW.linUnit ? "" : "disabled title=\"Mixed quantities: linear scale needs one unit\""}>Lin${VIEW.linUnit ? " " + esc(VIEW.linUnit) : ""}</button></span></label>
@@ -1431,7 +1451,7 @@ function renderView(){
     const dB = s => { if (!dCol || s.bg) return ""; const a = valAt(s), b = valAt(bgS); return a != null && b != null ? fmtD(a - b) : "—"; };
     below = `<div class="sec-h"><h4>${VIEW.grouped ? `Folders (${series.filter(s => !s.external).length})` : `Measurements (${series.filter(s => !s.external).length})`}${series.some(s => s.external) ? " + background" : ""}</h4><span class="hint">Click a row to hide or show it · double-click to open it${VIEW.grouped ? " · each folder is the energetic mean of its measurements" : ""}${VIEW.meanOnly ? " · only the mean is drawn" : ""}</span></div>
     <div class="tblwrap"><table class="list" id="mlist"><thead><tr><th></th><th>${VIEW.grouped ? "Folder" : "Measurement"}</th><th>${VIEW.grouped ? "In" : "Folder"}</th><th>${VIEW.grouped ? "Measurements" : "Start"}</th>${totKeys.map(k => `<th class="n ${UI.cursor === k ? "cur" : ""}">${esc(k === "raw" ? mLabel(UI.metric, "raw", false) : mLabel(UI.metric, k, 1))}</th>`).join("")}${dCol ? `<th class="nd" id="dHead" title="Difference to the background at the cursor">${esc(curLabel())} − bg [dB]</th>` : ""}</tr></thead><tbody>
-    ${series.map(s => { const n = N(s.id); return `<tr data-id="${s.id}" class="${s.hidden ? "off" : ""}"><td>${markerSvg(s.shape, s.color)}</td><td${s.bg ? ` title="${esc(s.bgSrc || n.name)}"` : ""}>${esc(s.bg ? s.name : n.name)}${s.bg ? ` <span class="hint">${esc(s.bgSrc || n.name)}</span>` : ""}</td><td>${esc(pathOf(n.parent).join(" / "))}</td><td class="t">${s.group ? `${s.nMeas} (energetic mean)` : fmtDate(parseStart(n.d.start))}</td>${totKeys.map(k => `<td class="n ${UI.cursor === k ? "cur" : ""}">${fmt(s.tot[k])}</td>`).join("")}${dCol ? `<td class="nd" data-d="${s.id}">${dB(s)}</td>` : ""}</tr>`; }).join("")}
+    ${series.map(s => { const n = N(s.id); return `<tr data-id="${s.id}" class="${s.hidden ? "off" : ""}"><td>${markerSvg(s.shape, s.color)}</td><td${s.bg ? ` title="${esc(s.bgSrc || n.name)}"` : ""}>${esc(s.bg ? s.name : n.name)}${n.rng ? ` <span class="hint" title="This measurement has its own bands range / zoom">own range</span>` : ""}${s.bg ? ` <span class="hint">${esc(s.bgSrc || n.name)}</span>` : ""}</td><td>${esc(pathOf(n.parent).join(" / "))}</td><td class="t">${s.group ? `${s.nMeas} (energetic mean)` : fmtDate(parseStart(n.d.start))}</td>${totKeys.map(k => `<td class="n ${UI.cursor === k ? "cur" : ""}">${fmt(s.tot[k])}</td>`).join("")}${dCol ? `<td class="nd" data-d="${s.id}">${dB(s)}</td>` : ""}</tr>`; }).join("")}
     </tbody>${VIEW.mean ? `<tfoot><tr class="meanrow"><td>${markerSvg("circle", meanCss())}</td><td colspan="3"><b>${esc(VIEW.mean.name)}</b> <span class="hint">energetic average of the visible ${VIEW.grouped ? "folders" : "measurements"}${bgS ? ", background excluded" : ""}</span></td>${totKeys.map(k => `<td class="n"><b>${fmt(VIEW.mean.tot[k])}</b></td>`).join("")}${dCol ? `<td class="nd" data-d="__mean" style="font-weight:600">${dB(VIEW.mean)}</td>` : ""}</tr></tfoot>` : ""}</table></div>`;
   }
   below += `<div class="sec-h"><h4>Band table</h4><span class="hint">${isMaxMin(UI.metric) ? "Max/min totals are the energetic sum of bands, not the broadband value measured by the instrument." : BCLIP ? `Totals = energetic sum of the bands ${fLabHz(BCLIP.b0)}–${fLabHz(BCLIP.b1)}${BCLIP.zoom ? " (the zoomed range)" : ""} only: bands and narrowband outside the range count as zero.` : "Totals = energetic sum of all bands."}${cwNode() ? ` Weighting curve “${esc(cwNode().name)}” added to every band (at its true mid-frequency) and narrowband line.` : ""}${(UI.qty && UI.qty !== "native" || UI.hw) && VIEW.anyVib ? ` Vibration ${UI.hw ? "Wm-weighted (ISO 2631-2) " : ""}${UI.qty && UI.qty !== "native" ? (UI.hw ? "and converted " : "converted ") : ""}for display: each band at its true mid-frequency, each narrowband line at its own frequency.` : ""}</span><span class="sp"><button class="btn" id="bCopy">Copy table</button><button class="btn" id="bXls">Export to Excel</button></span></div>
@@ -1459,8 +1479,9 @@ function renderView(){
 
   $("#cMetric").onchange = e => { UI.metric = e.target.value; UI.yMin = UI.yMax = null; renderView(); };
   $("#cW").onclick = e => { const b = e.target.closest("button[data-w]"); if (!b || b.disabled) return; UI.W = b.dataset.w; UI.yMin = UI.yMax = null; renderView(); };
-  $("#cB0").onchange = e => { UI.b0 = +e.target.value; UI.fz = null; UI.yMin = UI.yMax = null; renderView(); };
-  $("#cB1").onchange = e => { UI.b1 = +e.target.value; UI.fz = null; UI.yMin = UI.yMax = null; renderView(); };
+  if ($("#cRngF")) $("#cRngF").onclick = e => { e.preventDefault(); const n = N(UI.rngOwn); if (!n) return; delete n.rng; UI.rngFor = null; UI.yMin = UI.yMax = null; setDirty(true); persist(); renderView(); };
+  $("#cB0").onchange = e => { UI.b0 = +e.target.value; UI.fz = null; UI.rngTouched = true; UI.yMin = UI.yMax = null; renderView(); };
+  $("#cB1").onchange = e => { UI.b1 = +e.target.value; UI.fz = null; UI.rngTouched = true; UI.yMin = UI.yMax = null; renderView(); };
   const yn = x => x === "" ? null : +x;
   $("#cYmin").onchange = e => { UI.yMin = yn(e.target.value); drawChart(); };
   $("#cYmax").onchange = e => { UI.yMax = yn(e.target.value); drawChart(); };
@@ -1786,7 +1807,7 @@ function setZoom(a, b){
   UI.fz = [Math.exp(la), Math.exp(lb)]; drawChart(); updZoomBtn();
 }
 function zoomAt(fc, factor){ if (!geo) return; const l0 = Math.log(geo.Z0), l1 = Math.log(geo.Z1), lc = Math.log(fc); setZoom(Math.exp(lc - (lc - l0)*factor), Math.exp(lc + (l1 - lc)*factor)); }
-function updZoomBtn(){ const b = $("#bZr"); if (b) b.disabled = !UI.fz; zoomTotals(); }
+function updZoomBtn(){ const b = $("#bZr"); if (b) b.disabled = !UI.fz; UI.rngTouched = true; zoomTotals(); }
 let zoomT = null;   // the totals follow the zoom: recomputed once the zoom settles
 function zoomTotals(){ clearTimeout(zoomT); zoomT = setTimeout(() => { if (VIEW && !VIEW.empty) renderView(); }, 350); }
 function bindChart(){
@@ -2040,7 +2061,7 @@ function reportDialog(){
 
 /* one report image per measurement, all drawn with the current display settings */
 async function reportBatch(ids, fid, mkCfg, sameY){
-  const keep = { sel: UI.sel, active: UI.active, vkey: UI.vkey, hidden: UI.hidden, view: VIEW, bclip: BCLIP };
+  const keep = { sel: UI.sel, active: UI.active, vkey: UI.vkey, hidden: UI.hidden, view: VIEW, bclip: BCLIP, rngFor: UI.rngFor, rngOwn: UI.rngOwn, clips: CLIPS };
   const snap0 = {}; for (const k of VS_KEYS) snap0[k] = UI[k];
   const snap = { ...snap0 };
   const open = id => { UI.sel = new Set([id]); UI.active = id; UI.vkey = vsKeyOf(viewCtx()); for (const k of VS_KEYS) UI[k] = snap[k]; UI.hidden = new Set(); VIEW = buildView(); return VIEW; };
@@ -2065,7 +2086,7 @@ async function reportBatch(ids, fid, mkCfg, sameY){
       await new Promise(r => setTimeout(r, 0));
     }
   } finally {
-    UI.sel = keep.sel; UI.active = keep.active; UI.vkey = keep.vkey; UI.hidden = keep.hidden; for (const k of VS_KEYS) UI[k] = snap0[k]; VIEW = keep.view; BCLIP = keep.bclip;
+    UI.sel = keep.sel; UI.active = keep.active; UI.vkey = keep.vkey; UI.hidden = keep.hidden; for (const k of VS_KEYS) UI[k] = snap0[k]; VIEW = keep.view; BCLIP = keep.bclip; UI.rngFor = keep.rngFor; UI.rngOwn = keep.rngOwn; CLIPS = keep.clips;
   }
   if (!files.length){ toast("No images to save"); return; }
   reportBatch.last = files;
